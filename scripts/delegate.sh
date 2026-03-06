@@ -224,34 +224,27 @@ if [[ -s "$JSON_EVENTS_FILE" ]]; then
   # Save raw events for forensics
   cp "$JSON_EVENTS_FILE" "$EVENTS_DIR/${TASK_ID}.jsonl"
 
-  # Extract final agent message
-  FINAL_MESSAGE="$(grep '"type":"item.completed"' "$JSON_EVENTS_FILE" \
-    | grep '"type":"agent_message"' \
-    | tail -1 \
-    | sed -n 's/.*"text":"\([^"]*\)".*/\1/p' || true)"
+  # Use Node.js for robust JSONL parsing (handles escaped quotes in command strings)
+  PARSE_SCRIPT="$SCRIPT_DIR/parse-events.js"
+  PARSED_FILE="$(mktemp)"
 
-  # Extract commands run (command_execution items)
-  COMMANDS_RUN="$(grep '"type":"item.completed"' "$JSON_EVENTS_FILE" \
-    | grep '"type":"command_execution"' \
-    | sed -n 's/.*"command":"\([^"]*\)".*/\1/p' \
-    | awk 'BEGIN{printf "["} NR>1{printf ","} {gsub(/"/,"\\\""); printf "\"%s\"", $0} END{printf "]"}' || echo "[]")"
-
-  # Extract files modified from command executions (file-writing commands)
-  FILES_MODIFIED="$(grep '"type":"item.completed"' "$JSON_EVENTS_FILE" \
-    | grep '"type":"command_execution"' \
-    | sed -n 's/.*"command":"\([^"]*\)".*/\1/p' \
-    | grep -oE '(cat|tee|cp|mv|mkdir|touch|echo|printf|write|>|>>)\s+[^ ]+' \
-    | awk '{print $NF}' \
-    | sort -u \
-    | awk 'BEGIN{printf "["} NR>1{printf ","} {gsub(/"/,"\\\""); printf "\"%s\"", $0} END{printf "]"}' || echo "[]")"
-
-  # Extract token usage from turn.completed event
-  TOKEN_USAGE="$(grep '"type":"turn.completed"' "$JSON_EVENTS_FILE" \
-    | tail -1 \
-    | sed -n 's/.*"usage":\({[^}]*}\).*/\1/p' || echo "{}")"
-  if [[ -z "$TOKEN_USAGE" ]]; then
-    TOKEN_USAGE="{}"
+  if [[ -f "$PARSE_SCRIPT" ]] && command -v node &>/dev/null; then
+    node "$PARSE_SCRIPT" "$JSON_EVENTS_FILE" > "$PARSED_FILE" 2>/dev/null || echo '{}' > "$PARSED_FILE"
+  else
+    echo '{}' > "$PARSED_FILE"
   fi
+
+  if [[ -s "$PARSED_FILE" ]]; then
+    _read_field() {
+      node -e "const r=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));const v=r[process.argv[2]];console.log(typeof v==='string'?v:JSON.stringify(v))" "$PARSED_FILE" "$1" 2>/dev/null
+    }
+    FINAL_MESSAGE="$(_read_field final_message || true)"
+    COMMANDS_RUN="$(_read_field commands_run || echo "[]")"
+    FILES_MODIFIED="$(_read_field files_modified || echo "[]")"
+    TOKEN_USAGE="$(_read_field token_usage || echo "{}")"
+  fi
+
+  rm -f "$PARSED_FILE"
 fi
 
 # ── Read captured output ───────────────────────────────────────────────
