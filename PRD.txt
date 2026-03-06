@@ -1,0 +1,276 @@
+# Claude-Codex Orchestration System
+## Product Requirements Document — v1.0
+
+> **Owner:** Dustin / Glue Co
+> **Date:** March 5, 2026
+> **Status:** Draft — Pending Architecture Decision
+> **Related Systems:** Glue Co Operational Intelligence, Optimus v0.6, GitHub Governance
+
+---
+
+## 1. Executive Summary
+
+This PRD specifies a terminal-native multi-agent orchestration system where Claude Code acts as the reasoning orchestrator and OpenAI Codex CLI acts as the code generation executor. The system enables a single operator to direct high-level development goals while automatically decomposing, delegating, and verifying implementation tasks without leaving the terminal.
+
+**Why this exists:** Claude Code is excellent at reasoning, planning, and reviewing — but burning Sonnet/Opus tokens on boilerplate code generation is wasteful. Codex CLI is fast and cheap for well-scoped implementation tasks. This system routes work to the right model at the right cost.
+
+This is Phase 1 of the Glue Co Operational Intelligence layer — the first concrete expression of the Fund/Ecosystem/Glue Co model applied to AI-assisted development. A working Claude-Codex loop here becomes the template for future agent delegation patterns across Heron Labs, CDE, and STATE.
+
+---
+
+## 2. Problem Statement
+
+### 2.1 Current State
+
+Development work across Glue Co entities runs in a single-agent loop: human gives Claude Code a task, Claude Code executes it directly. This works but has three failure modes:
+
+- **Cost inefficiency** — Sonnet/Opus tokens are spent on mechanical code generation tasks that don't require high reasoning capability
+- **Throughput bottleneck** — tasks execute serially; no way to parallelize implementation across multiple agents
+- **No separation of concerns** — orchestration logic (what to build, why, in what order) is conflated with execution logic (write the code)
+
+### 2.2 Desired State
+
+A terminal-native system where:
+
+- Claude Code owns planning, task decomposition, spec validation, and output review
+- Codex CLI owns code generation execution on well-scoped, self-contained task specs
+- The handoff between them is structured, auditable, and recoverable
+- The operator (Dustin) supervises at the orchestration level, not the implementation level
+
+### 2.3 Out of Scope (Phase 1)
+
+- GitHub PR-based handoff (future phase)
+- Parallel Codex execution across multiple worktrees (future phase)
+- MCP tool wrapper for Codex (future phase — start with subprocess)
+- Agent self-modification or recursive task generation
+
+---
+
+## 3. Goals & Non-Goals
+
+### Goals
+
+| Goal | Metric | Target |
+|------|--------|--------|
+| Reduce orchestration overhead | Time spent on boilerplate code generation (Dustin hours) | < 20% of current |
+| Token cost reduction | Cost per development session | 30–50% reduction |
+| Task execution fidelity | % of Codex tasks accepted without Claude rework | > 75% on first pass |
+| Operator adoption | Sessions using the delegator per week | > 3/week by Week 4 |
+| Auditability | % of delegation events logged with full task spec + output | 100% |
+
+### Non-Goals
+
+| Non-Goal | Reason |
+|----------|--------|
+| Replace Claude Code as the primary interface | Claude Code remains operator-facing; Codex is backstage |
+| Automate architectural decisions | Architecture stays with the orchestrator (Claude) and the human |
+| Build a general-purpose agent framework | This is Glue Co-specific; avoid over-engineering for portability |
+| Support non-coding tasks in Codex | Codex is scoped to code gen/editing only in Phase 1 |
+
+---
+
+## 4. Architecture
+
+### 4.1 System Layers
+
+| Layer | Component | Responsibility |
+|-------|-----------|----------------|
+| Human | Operator (Dustin) | Define goals, approve scope, review final output |
+| Orchestrator | Claude Code (terminal) | Decompose goals, write task specs, invoke delegator, review Codex output |
+| Delegation Layer | Custom `/delegate` command | Format task spec, invoke Codex subprocess, capture output, return to Claude |
+| Executor | Codex CLI (subprocess) | Execute code generation against task spec, write files to worktree |
+| Storage | Log file + task spec files | Audit trail of all delegation events |
+
+### 4.2 Handoff Flow
+
+1. Operator gives Claude Code a high-level goal (e.g., "implement the task graph schema")
+2. Claude Code decomposes the goal into self-contained task specs using the Task Spec Format (§4.3)
+3. Claude Code invokes `/delegate` with the task spec for each subtask
+4. Delegation layer formats the spec, spawns `codex` as a subprocess, captures stdout/stderr
+5. Codex executes — writes files to the working directory
+6. Delegation layer returns Codex output to Claude Code's context
+7. Claude Code reviews the output against the task spec's acceptance criteria
+8. Claude Code reports pass/fail to the operator; on fail, it either retries or escalates
+
+### 4.3 Task Spec Format
+
+Every task delegated to Codex must be fully self-contained. Codex has no memory between invocations. A task spec is a structured Markdown block that Claude generates and passes as stdin to Codex.
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `objective` | Yes | One sentence — what Codex must produce |
+| `target_files` | Yes | Explicit list of files to create or modify |
+| `requirements` | Yes | Numbered list of implementation requirements |
+| `acceptance_criteria` | Yes | Checkable list of done conditions |
+| `context` | Yes | Complete relevant context — no references to external docs |
+| `anti_requirements` | Yes | Explicit list of things NOT to do |
+| `constraints` | No | Language, framework, style constraints |
+| `examples` | No | Inline code examples if pattern is non-obvious |
+
+> **Critical:** Anti-requirements and acceptance criteria are mandatory. These are the primary mechanism by which Claude reviews Codex output. Vague task specs produce vague output and high rework rates.
+
+---
+
+## 5. Implementation Plan
+
+### 5.1 Phase Overview
+
+| Phase | Name | Duration | Budget Cap | Primary Deliverable |
+|-------|------|----------|------------|---------------------|
+| 1 | Subprocess Proof of Concept | 1–2 weeks | < $50 API cost | `/delegate` command + task spec template |
+| 2 | Hardening & Logging | 1 week | < $20 API cost | Audit log, retry logic, structured output parsing |
+| 3 | Parallel Execution | 2 weeks | < $100 API cost | Async multi-Codex dispatch via file queue |
+| 4 | MCP Tool Wrapper | 3 weeks | < $200 API cost | Codex as native Claude Code tool |
+
+---
+
+### 5.2 Phase 1 — Subprocess Proof of Concept
+
+> **Objective:** Prove that Claude Code can delegate a code generation task to Codex via subprocess, review the output, and complete the loop without human intervention in the middle.
+
+**Entry criteria:** Codex CLI installed and operable; Claude Code custom commands functional.
+
+#### Deliverables
+
+- `.claude/commands/delegate.md` — custom slash command definition
+- `delegate.sh` — bash script that accepts task spec on stdin, invokes `codex`, returns output
+- `task-spec-template.md` — Claude-facing template for generating task specs
+- `logs/delegation.jsonl` — append-only JSONL audit log
+
+#### Exit Criteria
+
+| ID | Metric | Target | How Measured |
+|----|--------|--------|--------------|
+| EC-1 | End-to-end delegation loop completes | 100% on 5 consecutive test tasks | Manual review of log + file output |
+| EC-2 | Task spec format is stable | No format changes needed after 3 test runs | Iteration count on template |
+| EC-3 | Codex output acceptance rate | > 60% first pass (Phase 1 baseline) | Claude review pass/fail in log |
+| EC-4 | Operator can invoke in < 30 seconds | Time from goal to `/delegate` call | Stopwatch on 3 sessions |
+
+#### Kill Criteria
+
+- Codex CLI not installable or operable in target environment after 2 days of setup attempts
+- First-pass acceptance rate < 30% after 10 test tasks (task spec format is broken)
+- Subprocess invocation adds > 60s overhead per task (makes delegation slower than direct Claude execution)
+
+---
+
+### 5.3 Phase 2 — Hardening & Logging
+
+**Entry criteria:** All Phase 1 exit criteria met.
+
+Phase 2 adds the production-readiness layer: structured logging, retry logic on Codex failure, and output parsing that Claude can reason over programmatically.
+
+- Structured JSONL log with: `task_id`, `spec_hash`, `codex_exit_code`, `files_modified`, `claude_review_result`, `retry_count`, `token_cost`
+- Retry wrapper: on Codex non-zero exit or Claude review failure, auto-retry up to 2x with error context appended to spec
+- Output parser: extract file diffs, error messages, and completion signals from Codex stdout for Claude to evaluate
+- Prompt injection sanitizer: strip Codex output before returning to Claude context
+
+---
+
+### 5.4 Decision: Handoff Mechanism
+
+| Option | Pros | Cons | Recommendation |
+|--------|------|------|----------------|
+| Subprocess (sync) | Simple, no infra, immediate output in context | Blocks Claude during Codex execution, serial only | **Start here — Phase 1** |
+| File queue (async) | Parallelism, Codex runs independently | More complex, polling required, harder to debug | Phase 3 |
+| MCP tool wrapper | Native tool-use, cleanest architecture | Build effort, wrapper maintenance | Phase 4 |
+
+---
+
+## 6. Cost Model
+
+| Cost Category | Phase 1 | Phase 2 | Phase 3–4 | Notes |
+|---------------|---------|---------|-----------|-------|
+| Claude API (orchestration) | $10–30 | $10–20 | $20–50/mo | Sonnet for orchestration, not Opus |
+| Codex API (execution) | $5–15 | $10–25 | $20–60/mo | Cheaper per-token than Sonnet for code gen |
+| Build time (Dustin hours) | 4–8 hrs | 2–4 hrs | 6–12 hrs | Setup, testing, iteration |
+| Infrastructure | $0 | $0 | $0 | All local terminal — no server costs |
+| **Total phase build cost** | **< $50** | **< $30** | **< $200** | Ranges, not point estimates |
+
+**ROI note:** If the system achieves 30% token cost reduction and saves 2 hrs/week of mechanical coding, payback on Phase 1 build cost is < 2 weeks.
+
+---
+
+## 7. Risks
+
+| Risk | Probability | Impact | Mitigation |
+|------|-------------|--------|------------|
+| Codex CLI unstable / API changes break subprocess | Medium | High | Pin Codex CLI version; add version check to `delegate.sh` startup |
+| Task spec format produces ambiguous Codex output | High | Medium | Iterate spec format aggressively in Phase 1; log all failures for pattern analysis |
+| Codex passes Claude review but is subtly wrong | Medium | High | Phase 2 adds mandatory diff review; never auto-merge without Claude acceptance |
+| Operator doesn't adopt the workflow (too much friction) | Medium | Medium | Measure adoption in exit criteria; if < 3 sessions/week by Week 4, redesign UX |
+| Context window overflow on large task specs | Low | Medium | Cap task spec at 2,000 tokens; decompose further if over limit |
+| Prompt injection via Codex output into Claude context | Low | High | Strip output through sanitizer before returning to Claude context (Phase 2) |
+
+---
+
+## 8. Open Questions
+
+| # | Question | Decision By | Impact If Unresolved |
+|---|----------|-------------|----------------------|
+| OQ-1 | Does Codex CLI support stdin task spec input, or does it require a file? | Phase 1 setup | Changes `delegate.sh` implementation |
+| OQ-2 | What Codex model/tier provides the best cost-quality tradeoff for code gen tasks? | Phase 1 testing | Cost model accuracy |
+| OQ-3 | Should Claude review diffs or full file output? Diff review is cheaper but misses context. | Phase 2 design | Review accuracy and token cost |
+| OQ-4 | Is there a Codex CLI `--json` output flag for structured results, or do we parse stdout? | Phase 1 setup | Output parsing complexity in Phase 2 |
+| OQ-5 | Should delegation logs go to files (local) or a structured store (Postgres, later)? | Phase 2 design | Observability infrastructure decisions |
+
+---
+
+## 9. Dependencies
+
+| Dependency | Type | Status | Risk if Missing |
+|------------|------|--------|-----------------|
+| Claude Code (CLI) | Required | Installed | None — core system |
+| Codex CLI (OpenAI) | Required | Needs install + API key | Blocks Phase 1 start |
+| Optimus v0.6 (GitHub governance) | Optional | Active | Phase 3 integration — not blocking Phase 1 |
+| Git worktrees | Phase 3 | Available | Required for parallel execution in Phase 3 |
+| Glue Co pi-mono workspace | Optional | In buildout | Log aggregation in Phase 2+ |
+
+---
+
+## 10. Next Steps
+
+1. Resolve OQ-1 and OQ-4: install Codex CLI and test basic invocation with a simple task
+2. Confirm subprocess as Phase 1 handoff mechanism (recommended above)
+3. Build `delegate.sh` and `task-spec-template.md` (estimated 2–4 hours)
+4. Run 5 test delegation loops on real Glue Co code tasks; log results
+5. Evaluate against Phase 1 exit criteria; proceed to Phase 2 if all EC met
+
+> **First action:** `npm install -g @openai/codex` — then run `codex --help` to confirm invocation pattern before any other build work begins.
+
+---
+
+## Appendix A: Task Spec Example
+
+Example task spec that Claude would generate and pass to Codex:
+
+```markdown
+# Task Spec — agent_graph schema migration
+
+## objective
+Create the initial Postgres migration file for the agent_graph schema.
+
+## target_files
+- migrations/001_agent_graph_schema.sql
+
+## requirements
+1. Create tables: tasks, task_deps, agents, agent_events
+2. tasks.status must be an enum: pending|claimed|running|done|failed
+3. All tables must have created_at, updated_at with default now()
+
+## acceptance_criteria
+- [ ] Migration file is valid SQL (no syntax errors)
+- [ ] All 4 tables present with correct column names
+- [ ] status enum defined before tasks table
+
+## anti_requirements
+- Do NOT add sample data or seed statements
+- Do NOT use SQLite syntax (Postgres only)
+- Do NOT create indexes (handled in a later migration)
+
+## context
+This is a Postgres 15 database. The migration runner uses sequential numeric prefixes
+(001_, 002_, etc.). The agent_graph schema is the persistence layer for a multi-agent
+task orchestration system. tasks are the primary entity; task_deps is a join table
+for DAG relationships between tasks; agents tracks registered executor agents;
+agent_events is an append-only event log per agent.

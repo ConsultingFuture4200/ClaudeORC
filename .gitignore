@@ -1,0 +1,18 @@
+# API keys and secrets
+.env
+.env.*
+*.key
+
+# Delegation logs (local only — contain potentially sensitive task specs)
+# Move to shared store in Phase 2 if audit trail portability is needed
+logs/
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Node
+node_modules/
+
+# Claude Code local state
+.claude/local/

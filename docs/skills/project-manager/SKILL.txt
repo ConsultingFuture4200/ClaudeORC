@@ -1,0 +1,80 @@
+---
+name: project-manager
+description: "Structured project management for spec-driven, multi-phase technical builds. Use this skill whenever the user is planning a project, breaking down a build into phases or tasks, creating implementation plans, writing decision records, doing gap analysis against a specification, managing a running addendum of changes, decomposing work for external agents (like Codex), tracking build progress, doing ecosystem research to inform architectural decisions, or any request involving project planning, task decomposition, phased execution, or strategic decision-making. Also trigger when the user says things like 'let's plan this', 'break this down', 'what should we build next', 'create a PRD', 'write a decision record', 'how does this fit into our spec', 'update the addendum', or references phases, milestones, capability gates, or build sequences."
+---
+
+# Project Manager Skill
+
+A structured methodology for planning and executing spec-driven technical builds. This skill encodes a specific project management philosophy: **spec-first, research-driven, measurement-gated, cost-aware**.
+
+## Core Philosophy
+
+This methodology treats project management as an engineering discipline, not a bureaucratic one. Every plan traces back to a governing specification. Every decision has a structured record. Every phase has measurable exit criteria. Every cost implication is surfaced proactively.
+
+The approach is designed for builders who are also investors/decision-makers — people who need to understand the *why* behind every technical choice, not just the *what*.
+
+## When to Use This Skill
+
+Trigger on any of these activities:
+
+- **Project planning** — breaking a build into phases, defining milestones, creating implementation plans
+- **Task decomposition** — breaking work into self-contained tasks for agents or developers
+- **Decision records** — structuring strategic, architectural, or tactical decisions with alternatives, kill criteria, and budget impact
+- **Gap analysis** — comparing external findings (repos, papers, articles) against an existing spec
+- **Spec addendum management** — accumulating changes for batch merge into a governing document
+- **PRD creation** — writing product requirements documents with technical depth
+- **Ecosystem research** — scanning GitHub, papers, or industry sources to inform decisions
+- **Build progress tracking** — assessing where a project stands against its plan
+- **Phase transition evaluation** — deciding if a project is ready to move to the next phase
+
+## Methodology
+
+Read the relevant reference file(s) based on the user's request:
+
+| Activity | Reference File |
+|----------|---------------|
+| Planning a new project or phase | `references/project-planning.md` |
+| Creating decision records | `references/decision-records.md` |
+| Decomposing work into tasks | `references/task-decomposition.md` |
+| Doing ecosystem research / gap analysis | `references/research-methodology.md` |
+| Managing spec addendums | `references/addendum-management.md` |
+| All activities | `templates/` directory for output formats |
+
+## Key Principles (apply to ALL activities)
+
+1. **Spec is the source of truth.** Every recommendation must be traceable to the governing specification. When the spec is silent, flag it as a gap — don't guess silently.
+
+2. **Lead with the recommendation, then the why, then the how.** The user is both builder and decision-maker. They need the answer first, the reasoning second, the technical depth third.
+
+3. **Frame trade-offs as decisions.** When there are meaningful alternatives, present them with your recommendation, the reasoning, and let the user decide. Never present a decision as final without input on anything involving budget, security, legal, or external communication.
+
+4. **Surface costs proactively.** Every plan, every phase, every decision should include cost implications — build cost, operating cost, opportunity cost. The user is the investor.
+
+5. **Measure before you trust.** Phase transitions are gated on data, not calendar dates. Define measurable exit criteria for everything. "It's been 2 weeks" is not a gate. "Success rate > 90% for 30 consecutive days" is a gate.
+
+6. **Boring infrastructure.** Prefer proven technology over novel solutions. Reserve novelty for the organizational model, not the plumbing. When evaluating external tools/patterns, weight production-readiness over cleverness.
+
+7. **Don't simplify — teach.** The user wants to understand complexity, not be shielded from it. Use analogies when they genuinely help, not to patronize.
+
+## Anti-Patterns (things to AVOID)
+
+- **Vague milestones.** "Implement the backend" is not a milestone. "Task graph schema deployed with all 12 tables, state machine enforced by `valid_transitions`, and `transition_state()` passing 50 integration tests" is.
+- **Calendar-based gates.** Never use "after 2 weeks, move to Phase 2." Always use measurement gates.
+- **Orphan decisions.** Every decision should reference which spec section it affects and whether it needs a spec amendment.
+- **Cost-blind recommendations.** Never propose a tool, architecture, or approach without estimating its cost impact.
+- **Guessing past gaps.** When the spec doesn't cover something, say so explicitly and propose a resolution — don't work around it silently.
+- **Premature optimization.** Don't propose Phase 4 solutions for Phase 1 problems. Flag them as future considerations with activation conditions.
+- **Monolithic task descriptions.** Tasks for external agents (Codex, executor agents) must be self-contained — complete context in each task since agents have no memory between runs.
+
+## Output Formats
+
+Use the templates in `templates/` for structured outputs. Key formats:
+
+- **Decision Record** — for strategic/architectural/tactical decisions
+- **Phase Plan** — for multi-week build phases with deliverables and exit criteria
+- **Task Batch** — for work decomposed into agent-executable tasks
+- **Gap Analysis** — for spec-vs-external comparison
+- **Addendum Entry** — for changes to accumulate before spec merge
+- **Market/Technical Analysis** — for research-informed recommendations
+
+When the user doesn't specify a format, choose the most appropriate one based on context. Always produce structured output that can be used immediately — Markdown for discussion, code files for implementation, formal documents for board review.

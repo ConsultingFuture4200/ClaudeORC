@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(codex:*)",
+      "Bash(bash scripts/delegate.sh*)",
+      "Bash(winget install:*)",
+      "WebFetch(domain:github.com)"
+    ]
+  }
+}
