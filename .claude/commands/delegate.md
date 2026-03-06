@@ -8,10 +8,46 @@ Input: `$ARGUMENTS`
 
 Three cases:
 - **Full task spec provided** (contains `## objective`): Use it directly, go to Step 2.
-- **High-level goal provided** (no spec structure): Decompose into a task spec using the template at `templates/task-spec-template.md`. Apply the mandatory 6-field format from CLAUDE.md.
+- **High-level goal provided** (no spec structure): Decompose into task specs using the template at `templates/task-spec-template.md`. Apply the mandatory 6-field format from CLAUDE.md.
 - **Empty**: Ask the operator what they want to delegate.
 
-If decomposing a goal into multiple tasks, handle them one at a time. Complete the full delegate cycle for each task before starting the next.
+### Multi-Task Decomposition
+
+When a goal requires multiple tasks:
+
+1. **Decompose** the goal into numbered task specs with explicit dependencies
+2. **Present the full task graph** to the operator for approval before executing any task:
+   ```
+   Task Graph:
+   #  Title                  Depends On  Status
+   1  [title]                —           pending
+   2  [title]                1           pending
+   3  [title]                1, 2        pending
+   ```
+3. **Execute sequentially**: Complete the full delegate cycle (Steps 2–7) for each task before starting the next
+4. **Pass context forward**: After each task completes, append a `## prior_task_context` section to dependent task specs:
+   ```markdown
+   ## prior_task_context
+   Task #[N] "[title]" completed successfully.
+   Files produced: [list of files created/modified]
+   Key identifiers: [exported names, API endpoints, config keys — anything the next task needs]
+   ```
+5. **Print task table** after each completion to show progress:
+   ```
+   Task Graph (updated):
+   #  Title                  Depends On  Status         Files
+   1  [title]                —           ✓ PASS         file1.js
+   2  [title]                1           ▶ in-progress   —
+   3  [title]                1, 2        pending        —
+   ```
+6. **Handle blocked dependents**: If a task fails and has dependents, mark all dependents as `blocked`. Escalate the full chain:
+   ```
+   ESCALATION: Task #2 failed → Tasks #3, #4 blocked.
+   Failed task: [summary]
+   Failure reasons: [list]
+   Blocked tasks: #3 "[title]", #4 "[title]"
+   Suggested next steps: [recommendation]
+   ```
 
 ## Step 2: Validate and Confirm
 
@@ -32,12 +68,18 @@ If any check fails, fix the spec. Then show the complete spec to the operator an
 Pipe the spec to `scripts/delegate.sh` using a heredoc to avoid shell escaping issues:
 
 ```bash
-bash scripts/delegate.sh <<'TASKSPEC'
+bash scripts/delegate.sh [OPTIONS] <<'TASKSPEC'
 [paste complete task spec here]
 TASKSPEC
 ```
 
-Wait for the script to complete. Read the structured result it prints (task ID, exit code, output, stderr).
+Available flags:
+- `--model MODEL` — select a specific model (e.g., `--model o4-mini`)
+- `--timeout SECONDS` — kill Codex after N seconds (default: 300)
+- `--dry-run` — validate spec and print command without invoking Codex
+- `--work-dir DIR` — set working directory (default: project root)
+
+Wait for the script to complete. Read the structured result it prints (task ID, exit code, error class, output, stderr).
 
 ## Step 4: Review Output
 
@@ -84,8 +126,11 @@ If overall review is **FAIL**:
 Append a review record to `logs/delegation.jsonl`:
 
 ```json
-{"event":"review","task_id":"[id]","result":"pass|fail","acceptance_criteria":{"AC-1":"pass","AC-2":"fail"},"retry":false,"timestamp":"[ISO 8601]"}
+{"event":"review","task_id":"[id]","result":"pass|fail","acceptance_criteria":{"AC-1":"pass","AC-2":"fail"},"spec_hash":"[SHA-256 from delegation log]","retry_count":0,"timestamp":"[ISO 8601]"}
 ```
+
+- `spec_hash`: Copy from the delegation event logged by `delegate.sh` for traceability
+- `retry_count`: 0 for first attempt, 1 for first retry
 
 This complements the invocation log that `delegate.sh` writes automatically.
 
@@ -102,4 +147,7 @@ Print a concise summary:
   Notes:    [any observations for the operator]
 ```
 
-If this was one task in a multi-task decomposition, ask whether to proceed with the next task.
+If this was one task in a multi-task decomposition:
+1. Update and print the task graph table showing the completed task
+2. Ask the operator whether to proceed with the next task
+3. If proceeding, go back to Step 2 with the next task's spec (including `## prior_task_context` from the just-completed task)

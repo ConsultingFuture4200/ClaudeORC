@@ -1,6 +1,6 @@
 # Claude-Codex Orchestration System
 > Governing spec: `docs/Claude-Codex-Orchestration-PRD-v1.0.md`
-> Current phase: **Phase 1 — Subprocess Proof of Concept**
+> Current phase: **Phase 2 — Hardening & Multi-Task Orchestration**
 > Project owner: Dustin / Glue Co
 > Last updated: March 5, 2026
 
@@ -75,7 +75,8 @@ claude-codex-orchestration/
 ├── templates/
 │   └── task-spec-template.md         ← Claude-facing template for generating task specs
 ├── logs/
-│   └── delegation.jsonl              ← Append-only audit log (auto-created on first delegation)
+│   ├── delegation.jsonl              ← Append-only audit log (auto-created on first delegation)
+│   └── events/                       ← Raw JSONL events per task (auto-created by delegate.sh)
 └── .gitignore
 ```
 
@@ -161,12 +162,17 @@ Every task delegated to Codex must follow this structure. Vague specs produce va
 
 1. Operator gives you a high-level goal
 2. You decompose it into self-contained task specs (one per Codex invocation)
+   - For multi-task goals: present a numbered task graph with dependencies to the operator for approval
 3. You invoke `/delegate` with the task spec
-4. `delegate.sh` spawns Codex as a subprocess, captures output
+   - `delegate.sh` accepts flags: `--model MODEL`, `--timeout SECONDS`, `--dry-run`, `--work-dir DIR`
+   - Auth is auto-detected: API key → `--full-auto`; ChatGPT login → `--dangerously-bypass-approvals-and-sandbox`
+4. `delegate.sh` spawns Codex with `--json`, captures structured JSONL events
 5. Codex writes files to the working directory
-6. You review output against acceptance criteria → pass or fail
-7. On fail: retry up to 1x with error context appended to spec, then escalate to operator
-8. Log every event to `logs/delegation.jsonl`
+6. `delegate.sh` parses events: extracts `token_usage`, `commands_run`, `files_modified`, `final_message`
+7. You review output against acceptance criteria → pass or fail
+8. On fail: retry up to 1x with error context appended to spec, then escalate to operator
+9. For multi-task chains: pass `## prior_task_context` (files produced, key identifiers) to dependent tasks
+10. Log every event to `logs/delegation.jsonl`; raw events saved to `logs/events/[task_id].jsonl`
 
 ---
 
@@ -189,14 +195,39 @@ Do not declare Phase 1 complete until all of these are met:
 
 ---
 
-## Open Questions (Resolve Before Building)
+## Phase 2 Exit Criteria
 
-| # | Question | Blocks |
-|---|----------|--------|
-| OQ-1 | Does Codex CLI accept stdin task spec input, or require a file path? | `delegate.sh` implementation |
-| OQ-4 | Is there a `codex --json` output flag, or do we parse stdout? | Phase 2 output parsing |
+| ID | Condition | How Measured |
+|----|-----------|-------------|
+| EC-P2-1 | `--json` parsing extracts token_usage | `delegation.jsonl` shows `token_usage` on 5 consecutive runs |
+| EC-P2-2 | API-key auth works with `--full-auto` | Log shows `auth_mode: "api-key"`, exit 0 |
+| EC-P2-3 | Multi-task 3-chain completes | All 3 tasks pass, `prior_task_context` populated |
+| EC-P2-4 | Full spec/output logged | `delegation.jsonl` entries have complete fields (no truncation) |
+| EC-P2-5 | `--dry-run` validates spec | Catches missing sections correctly |
+| EC-P2-6 | `--timeout` kills Codex | Exit code 124, `error_class: "timeout"` |
+| EC-P2-7 | Backward compatible | Phase 1 invocation (no flags) still works |
 
-**First action every session:** If OQ-1 and OQ-4 are unresolved, run `codex --help` and report findings before doing anything else.
+---
+
+## Auth Modes
+
+`delegate.sh` auto-detects the auth mode:
+
+| Mode | Trigger | Codex Flag | Notes |
+|------|---------|-----------|-------|
+| **API key** | `OPENAI_API_KEY` env var set | `--full-auto` | Recommended. Full autonomous execution. |
+| **ChatGPT login** | No API key | `--dangerously-bypass-approvals-and-sandbox` | Fallback. Requires `codex login` first. Script prints a warning. |
+
+To switch modes, set or unset `OPENAI_API_KEY`. The auth mode is logged in every delegation event.
+
+---
+
+## Open Questions (Resolved)
+
+| # | Question | Resolution |
+|---|----------|------------|
+| OQ-1 | Does Codex CLI accept stdin task spec input, or require a file path? | **Resolved (Phase 1).** `codex exec` accepts `-` for stdin input. `delegate.sh` pipes specs via stdin. |
+| OQ-4 | Is there a `codex --json` output flag, or do we parse stdout? | **Resolved (Phase 2).** `codex exec --json` outputs JSONL events to stdout. Events include `thread.started`, `item.completed` (with `agent_message` and `command_execution` types), and `turn.completed` (with `usage` field for token counts). |
 
 ---
 
@@ -226,6 +257,8 @@ Key principles from the skill (apply always):
 | Phase 2 | $20 total | Review if spend > $15 before hardening is complete |
 
 Track Claude API spend and Codex API spend separately. If combined spend approaches the cap before exit criteria are met, escalate to operator before continuing.
+
+**Token usage tracking (Phase 2):** Every delegation now logs `token_usage` from Codex's `--json` output (input_tokens, cached_input_tokens, output_tokens). Use `logs/delegation.jsonl` to aggregate Codex token spend across tasks. Raw event streams are archived in `logs/events/[task_id].jsonl`.
 
 ---
 
