@@ -23,6 +23,15 @@ data formats, naming conventions, and any constraints from the broader system.]
 - Do NOT [explicit out-of-scope thing — prevents Codex from overstepping]
 - Do NOT [file or concern that belongs to another task]
 
+## prior_task_context
+[OPTIONAL — only include when this task depends on a previously completed task.
+The orchestrator auto-populates this field during multi-task delegations.]
+
+Task #[N] "[title]" completed successfully.
+Files produced: [list of files created/modified by the prior task]
+Key identifiers: [exported names, function signatures, config keys, API endpoints —
+anything this task needs to reference from the prior task's output]
+
 ---
 
 # Pre-Delegation Validation Checklist
